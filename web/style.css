@@ -248,3 +248,32 @@ small {
     overflow: auto;
   }
 }
+.login {
+  max-width: 480px;
+}
+.login input {
+  width: 100%;
+  display: block;
+  border: 1px solid #c9d1e1;
+  border-radius: 10px;
+  font: inherit;
+  padding: 12px;
+  margin: 6px 0 16px;
+}
+.login button {
+  width: 100%;
+}
+.login form {
+  margin: 0;
+}
+#error {
+  color: #a4253b;
+}
+header {
+  flex-wrap: wrap;
+}
+#logout {
+  background: #efedff;
+  color: #44389d;
+  padding: 7px 12px;
+}

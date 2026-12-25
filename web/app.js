@@ -67,7 +67,7 @@ submit("ticket", async () => {
   return "Ticket saved.";
 });
 get("clear").onclick = async () => {
-  if (!confirm("Delete all tickets for this browser?")) return;
+  if (!confirm("Delete all tickets for your account?")) return;
   try {
     await api("/tickets", "DELETE");
     await refresh();

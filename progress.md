@@ -4,14 +4,14 @@ Orbit is a learning project for SaaS customer support. A customer should be able
 
 ## Status · 2026-12-25
 
-1 of 6 milestones complete. This counts acceptance checks, not engineering effort. The customer portal runs locally with fictional policies and simulated ticket submission. No hosted deployment.
+2 of 6 milestones complete. This counts acceptance checks, not engineering effort. The customer portal runs locally with fictional policies and simulated ticket submission. No hosted deployment.
 
 ## Milestones
 
 | Stage | Deliverable | Acceptance check | Status |
 | --- | --- | --- | --- |
 | 1 | Customer portal | Retrieve cited policy answers and create persistent tickets | Complete locally |
-| 2 | Staff workflow | Reply and close tickets with live updates | Planned |
+| 2 | Staff workflow | Reply and close tickets with live updates | Complete locally |
 | 3 | Identity and tenancy | PostgreSQL migrations, sign-in, roles and isolation tests | Planned |
 | 4 | AI quality | Versioned documents, hybrid retrieval and grounded answer evaluations | Planned |
 | 5 | Billing sandbox | Authenticated invoice lookup and confirmed, idempotent refund requests | Planned |
@@ -29,6 +29,14 @@ Update this file with each change. Record validation, pending decisions and the 
 - Live model quality is unverified. No model was installed. Keyword search may miss paraphrases. TestClient currently emits a dependency deprecation warning.
 - The SQLite demo uses browser sessions only. Public hosting requires authentication, rate limits, request size limits, retention controls and tenant isolation first.
 
+## Phase 2 · 2026-12-25
+
+- Added the password-protected local staff inbox at /staff/ with queue filters, reply history, draft preservation across selection changes and confirmed closure. Existing tickets migrate to open. Replies change the state to answered. Closed tickets reject new replies.
+- Customer and staff views receive server-sent refresh signals after database commits. Customer reads remain scoped to the browser cookie. The staff account covers one local demo database.
+- Seven unittest checks passed including legacy migration, access controls, ordered replies, closure conflicts, deletion and isolation. The optional Chromium check passed at 390 and 1280 pixels across three browser contexts. It verifies owner updates without navigation and checks that another customer receives no ticket refresh.
+- Fixed the filtered queue losing access to the active conversation after a reply. The inbox now follows it into Answered.
+- Limits include single-worker delivery, full queue refreshes and one local operator. UI drafts are in memory only. No public deployment or live model evaluation.
+
 ## Next work
 
-Build a local staff workflow with ticket states, replies and an event stream. Verify a reply appears without reload in the owning session and stays invisible to a second session. Introduce authenticated roles before enabling any shared staff access. Keep billing simulated until authorization and audit tests pass.
+Phase 3 introduces PostgreSQL migrations, customer sign-in, tenant-scoped staff roles and authenticated event subscriptions. Verify cross-tenant reads, mutations and notifications are denied before enabling shared access.

@@ -55,17 +55,11 @@ submit("ask", async () => {
   document.querySelector("article").hidden = false;
   return "";
 });
-async function refresh() {
-  const tickets = await api("/tickets");
+const refresh = subscribe("", (tickets) => {
   get("clear").hidden = !tickets.length;
   get("list").textContent = tickets.length ? "" : "No tickets yet.";
-  for (const ticket of tickets) {
-    const row = document.createElement("p");
-    row.textContent =
-      "#" + ticket.id + " · " + ticket.created + " UTC\n" + ticket.body;
-    get("list").append(row);
-  }
-}
+  for (const ticket of tickets) get("list").append(thread(ticket));
+});
 submit("ticket", async () => {
   await api("/tickets", "POST", get("body").value);
   get("body").value = "";
@@ -82,6 +76,3 @@ get("clear").onclick = async () => {
     statusLine.textContent = error.message;
   }
 };
-refresh().catch((error) => {
-  statusLine.textContent = error.message;
-});

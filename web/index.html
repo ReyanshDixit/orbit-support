@@ -4,6 +4,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Orbit · Support</title>
   <link rel="stylesheet" href="/web/style.css" />
+  <script defer src="/web/tickets.js"></script>
   <script defer src="/web/app.js"></script>
   <header>
     <strong><i></i> Orbit</strong> Support <span>Local demo</span>
@@ -54,13 +55,14 @@
           ></textarea>
           <button>Save ticket</button>
         </form>
-        <p class="note">Saved locally for this browser. No message is sent.</p>
+        <p class="note">Local demo staff can read and reply to your tickets.</p>
       </section>
     </div>
     <p id="status" role="status"></p>
     <section>
       <div class="row">
         <h2>My tickets</h2>
+        <small id="live">Connecting</small>
         <button id="clear" hidden>Clear tickets</button>
       </div>
       <div id="list"></div>

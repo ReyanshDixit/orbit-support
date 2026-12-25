@@ -7,25 +7,28 @@ from contextlib import asynccontextmanager, closing
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from typing import Annotated
 
+from workflow import change, events, migrate, notify, require_staff, snapshot
+
 WEB = Path(__file__).parent / "web"
 POLICIES = [
     ("Refunds", "refund eligibility eligible reimbursement", "Request a refund within seven days of renewal. Usage must be below 10% of the monthly allowance. Support reviews each request."),
     ("Cancellations", "cancel cancellation unsubscribe", "Open a cancellation ticket before your next renewal. Once confirmed, access continues until the paid period ends. Cancellation alone does not issue a refund."),
     ("Billing", "invoice billing charged payment renewal price cost", "Orbit Pro renews monthly at ₹999. For an unexpected charge, open a ticket with the invoice date. Never include card details."),
-    ("Privacy", "privacy delete retention data stored cookie", "This demo stores tickets locally in SQLite. A browser cookie controls access. Questions are sent to local Ollama only when configured. Delete your demo data using Clear tickets."),
+    ("Privacy", "privacy delete retention data stored cookie", "This demo stores tickets locally in SQLite. A browser cookie controls customer access. Local staff can review all tickets. Questions are sent to local Ollama only when configured. Delete your demo data using Clear tickets."),
 ]
 
 
 def connect():
     db = sqlite3.connect(os.getenv("ORBIT_DB", "orbit.db"))
     db.row_factory = sqlite3.Row
+    db.execute("PRAGMA foreign_keys=ON")
     return db
 
 
@@ -34,6 +37,7 @@ async def lifespan(app):
     with closing(connect()) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS tickets(id TEXT PRIMARY KEY, owner TEXT, body TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP)")
         db.execute("CREATE INDEX IF NOT EXISTS by_owner ON tickets(owner, created)")
+        migrate(db)
         db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS docs USING fts5(title, keywords, body, tokenize='porter unicode61')")
         db.execute("DELETE FROM docs")
         db.executemany("INSERT INTO docs VALUES(?,?,?)", POLICIES)
@@ -78,22 +82,70 @@ class Message(BaseModel):
 @app.get("/tickets")
 def tickets(request: Request):
     with closing(connect()) as db:
-        return [dict(row) for row in db.execute("SELECT id,body,created FROM tickets WHERE owner=? ORDER BY rowid DESC", (owner(request),))]
+        return snapshot(db, owner(request))
+
+
+@app.get("/events")
+async def customer_events(request: Request):
+    return events(owner(request))
 
 
 @app.post("/tickets", status_code=201)
 def create(request: Request, message: Message):
     ticket = secrets.token_hex(8)
+    account = owner(request)
     with closing(connect()) as db, db:
-        db.execute("INSERT INTO tickets(id,owner,body) VALUES(?,?,?)", (ticket, owner(request), message.text))
+        db.execute("INSERT INTO tickets(id,owner,body) VALUES(?,?,?)", (ticket, account, message.text))
+    notify(account)
     return {"id": ticket}
 
 
 @app.delete("/tickets")
 def clear(request: Request):
+    account = owner(request)
     with closing(connect()) as db, db:
-        db.execute("DELETE FROM tickets WHERE owner=?", (owner(request),))
+        db.execute("DELETE FROM tickets WHERE owner=?", (account,))
+    notify(account)
     return {"cleared": True}
+
+
+staff = APIRouter(prefix="/staff", dependencies=[Depends(require_staff)])
+
+
+@staff.get("/")
+def inbox():
+    return FileResponse(WEB / "staff.html")
+
+
+@staff.get("/events")
+async def staff_events():
+    return events("staff")
+
+
+@staff.get("/tickets")
+def queue():
+    with closing(connect()) as db:
+        return snapshot(db)
+
+
+def update(ticket, reply=None):
+    with closing(connect()) as db, db:
+        account, status = change(db, ticket, reply)
+    notify(account)
+    return {"status": status}
+
+
+@staff.post("/tickets/{ticket}/reply", status_code=201)
+def reply(ticket: str, message: Message):
+    return update(ticket, message.text)
+
+
+@staff.post("/tickets/{ticket}/close")
+def close(ticket: str):
+    return update(ticket)
+
+
+app.include_router(staff)
 
 
 @app.post("/ask")

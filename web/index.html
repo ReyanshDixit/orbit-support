@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Orbit · Support</title>
+  <link rel="stylesheet" href="/web/style.css" />
+  <script defer src="/web/app.js"></script>
+  <header>
+    <strong><i></i> Orbit</strong> Support <span>Local demo</span>
+  </header>
+  <main>
+    <p class="label">HELP CENTER</p>
+    <h1>How can we help?</h1>
+    <p>
+      Ask about your plan or save a ticket for follow-up. Use sample data only.
+    </p>
+    <div class="grid">
+      <section>
+        <h2>Ask Orbit</h2>
+        <form id="ask">
+          <label for="question">Search the demo policies</label>
+          <textarea
+            id="question"
+            required
+            minlength="3"
+            maxlength="800"
+            placeholder="Can I get a refund after renewal?"
+          ></textarea>
+          <div id="topics">
+            <button type="button">Refunds</button
+            ><button type="button">Billing</button
+            ><button type="button">Privacy</button
+            ><button type="button">Cancellation</button>
+          </div>
+          <button>Ask Orbit ↗</button>
+        </form>
+        <article hidden aria-live="polite">
+          <b id="mode"></b>
+          <p id="answer"></p>
+          <div id="sources"></div>
+          <button id="transfer">Use question in ticket</button>
+        </article>
+      </section>
+      <section>
+        <h2>New ticket</h2>
+        <form id="ticket">
+          <label for="body">Describe the issue</label>
+          <textarea
+            id="body"
+            required
+            minlength="3"
+            maxlength="800"
+            placeholder="My invoice shows a duplicate charge…"
+          ></textarea>
+          <button>Save ticket</button>
+        </form>
+        <p class="note">Saved locally for this browser. No message is sent.</p>
+      </section>
+    </div>
+    <p id="status" role="status"></p>
+    <section>
+      <div class="row">
+        <h2>My tickets</h2>
+        <button id="clear" hidden>Clear tickets</button>
+      </div>
+      <div id="list"></div>
+    </section>
+  </main>
+</html>

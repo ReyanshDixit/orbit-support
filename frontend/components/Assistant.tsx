@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import { api, ApiError, AskResult } from "@/lib/api";
+import { safeSourceHref } from "@/lib/safe";
 
 export function Assistant({ project }: { project?: string }) {
   const [question, setQuestion] = useState("");
@@ -95,7 +96,7 @@ export function Assistant({ project }: { project?: string }) {
                   {source.title} · {source.version}
                 </summary>
                 <p className="muted mt-2 whitespace-pre-wrap">{source.body}</p>
-                <a className="mt-2 inline-block" href={source.source}>
+                <a className="mt-2 inline-block" href={safeSourceHref(source.source)}>
                   Open source
                 </a>
               </details>

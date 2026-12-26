@@ -1,0 +1,3 @@
+exclude = ["frontend", ".venv"]
+line-length = 100
+target-version = "py312"

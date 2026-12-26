@@ -1,51 +1,48 @@
-# Orbit Support · progress
+# AI Fieldbook · progress
 
-Orbit is a learning project for SaaS customer support. A customer should be able to understand a charge, check a policy, then request help without repeating context. Agents should see only the tickets they are authorized to manage.
+AI Fieldbook is the redesigned learning and support platform that grew out of Orbit Support. A student should find a public lesson, try a reviewed project, ask a grounded question, and reach a workspace support agent without repeating context. Staff should see only the records their role and college allow.
 
-## Status · 2026-12-25
+## Status · 2026-12-26
 
-3 of 6 milestones complete. This counts acceptance checks, not engineering effort. The customer portal runs locally with fictional policies and simulated ticket submission. No hosted deployment.
+Phase 0 and Phase 1 of the Fieldbook specification are implemented as a local vertical slice. The Phase 3 identity, tenancy, and live-ticket foundation is retained and extended. No hosted deployment.
 
 ## Milestones
 
 | Stage | Deliverable | Acceptance check | Status |
 | --- | --- | --- | --- |
-| 1 | Customer portal | Retrieve cited policy answers and create persistent tickets | Complete locally |
-| 2 | Staff workflow | Reply and close tickets with live updates | Complete locally |
-| 3 | Identity and tenancy | PostgreSQL migrations, sign-in, roles and isolation tests | Complete locally |
-| 4 | AI quality | Versioned documents, hybrid retrieval and grounded answer evaluations | Planned |
-| 5 | Billing sandbox | Authenticated invoice lookup and confirmed, idempotent refund requests | Planned |
-| 6 | Release | CI, monitoring, privacy review, backups, load tests and deployment | Planned |
+| Orbit 1–3 | Portal, staff workflow, PostgreSQL identity and RLS | Existing isolation and session checks | Complete, migrated |
+| Fieldbook 0 | Schema, roles, public catalog, Next.js shell | Published lesson and project visible without sign-in | Complete locally |
+| Fieldbook 1 | Review, ratings, reports, RAG assistant, tickets | Asha can learn, ask, open a ticket, and receive a live reply | Complete locally |
+| Later | Embeddings workers, file scanning, staging, load tests | Hybrid retrieval evals and production controls | Planned |
 
-## Maintenance
+## Architectural decisions
 
-Update this file with each change. Record validation, pending decisions and the next acceptance check. Never commit credentials, real tickets or customer data.
+- Kept PostgreSQL 16, forced RLS, Argon2id, rotating HttpOnly sessions, transactional ticket writes, and SSE revision checks from Phase 3.
+- Migrated `tenants` to `workspaces` and mapped `customer` → `student`, `staff` → `support_agent`. Added `reviewer` and `moderator`.
+- Public lessons and approved projects are readable by visitors. Tickets, ratings, reports, and saved lessons stay workspace-scoped.
+- Keyword retrieval uses PostgreSQL `tsvector`. `pgvector` is enabled only when the extension exists.
+- The assistant treats retrieved passages as untrusted reference text, verifies cited source paths against approved chunks, and abstains with “I could not verify that for this version.”
+- Free, stealth, and contributor models are tagged `allows_training=True` and `zdr=False`. Private ticket or account prompts cannot use those routes.
+- Next.js proxies `/api/*` at runtime so local ports stay flexible. FastAPI remains the authority for auth, validation, and data.
 
-## Verification log · 2026-12-25
+## Verification log · 2026-12-26
 
-- Created this tracker before implementation. Added FastAPI, SQLite FTS5, four demo policies, optional local Ollama generation and a responsive HTML/CSS/JS portal.
-- Four API tests passed with Python 3.12. Covered retrieval, unknown questions, validation, missing headers, session isolation, deletion and mocked model success and failure.
-- Chromium at 390 and 1280 pixels passed refund lookup, source visibility, question transfer, ticket creation and reload persistence. No horizontal overflow. JavaScript syntax check passed.
-- Live model quality is unverified. No model was installed. Keyword search may miss paraphrases. TestClient currently emits a dependency deprecation warning.
-- The SQLite demo uses browser sessions only. Public hosting requires authentication, rate limits, request size limits, retention controls and tenant isolation first.
+- Added migration `003_fieldbook.sql` for workspaces, expanded roles, versioned lessons, projects, reviews, ratings, reports, saved lessons, knowledge chunks, and replacement RLS policies.
+- Seeded Northridge and Lakeside, each with `asha`, `reviewer`, `agent`, and `moderator`. Published “How a language model works” and the approved “First chatbot” project. Stored a withdrawn lab note that search must hide.
+- `python3 -m unittest -v` passed 19 tests on disposable PostgreSQL with a non-superuser role. Coverage includes session rotation and expiry, two colleges with a student named Asha, rating upsert uniqueness, rejection of a score of 8, idempotent ticket retries, withdrawn-guide exclusion, ZDR routing, provider fallback, untrusted passage wrapping, ticket tools, and report isolation from the support queue.
+- `ruff check .` passed.
+- `frontend` TypeScript check and `next build` passed.
+- `python3 check_live.py` passed Playwright flows at 390px and 1280px: student ticket creation, agent live receipt, reply visible without reload, no leak to the other college, and two-tab sign-out. Screenshots are in `docs/screenshots/`.
+- Live calls to NVIDIA, Mistral, OpenRouter, Vercel AI Gateway, and OpenAI were not executed in this environment because no provider keys were present. Router selection, fallback, and privacy filters were verified with mocked HTTP.
 
-## Phase 2 · 2026-12-25
+## Remaining limits
 
-- Added the password-protected local staff inbox at /staff/ with queue filters, reply history, draft preservation across selection changes and confirmed closure. Existing tickets migrate to open. Replies change the state to answered. Closed tickets reject new replies.
-- Customer and staff views receive server-sent refresh signals after database commits. Customer reads remain scoped to the browser cookie. The staff account covers one local demo database.
-- Seven unittest checks passed including legacy migration, access controls, ordered replies, closure conflicts, deletion and isolation. The optional Chromium check passed at 390 and 1280 pixels across three browser contexts. It verifies owner updates without navigation and checks that another customer receives no ticket refresh.
-- Fixed the filtered queue losing access to the active conversation after a reply. The inbox now follows it into Answered.
-- Limits include single-worker delivery, full queue refreshes and one local operator. UI drafts are in memory only. No public deployment or live model evaluation.
-
-## Phase 3 · 2026-12-25
-
-- Replaced anonymous customer sessions and the shared staff password with individually provisioned workspace accounts, Argon2id, rotating eight-hour sessions and role-based routing. Added login and sign-out across tabs.
-- Added two ordered PostgreSQL migrations, connection pooling, tenant-aware foreign keys, forced row-level security for tickets and replies and an explicit read-only SQLite import by verified owner. No existing customer database was migrated. Only the policy index still uses ephemeral SQLite.
-- Replaced in-process notification routing with transactionally updated customer and workspace revisions. Streams check session validity and scope each second. This supersedes the Phase 2 single-worker registry.
-- Nine tests passed on temporary PostgreSQL 16.2 with a non-superuser application role. Migrations ran twice. Checks include session rotation, expiry, logout, validation, import, policy lookup, mocked model fallback, reply ordering, deletion, cross-tenant reads and writes and direct database policy enforcement.
-- Chromium passed at 390 and 1280 pixels. Verified live delivery and closure, no refresh for another customer or unrelated workspace staff, and two-tab logout. Ruff and JavaScript syntax checks passed.
-- Local demo only. Account provisioning requires operator access. Per-stream polling, full snapshots and per-process throttling remain scaling limits. No hosted service or live model evaluation.
+- Retrieval is keyword-first. Semantic ranking needs `pgvector` plus an embedding model.
+- Indexing runs in the request that publishes a guide. Redis and Celery workers are not in this slice.
+- GitHub license lookup is implemented and mockable, but the seeded project uses a fixture commit and MIT license.
+- Login throttling is still per process. SSE still polls session and revision once per second.
+- ClamAV, private object storage, OpenTelemetry, staging, and k6 load tests remain later work.
 
 ## Next work
 
-Phase 4 adds versioned knowledge sources, hybrid retrieval and an evaluation dataset. Check source accuracy, abstention on unknown questions and workspace isolation before allowing private knowledge documents.
+Phase 2 should add background indexing, optional embedding search, evaluation questions with known passages, and a staging checklist. Keep withdrawn guides out of answers, keep private prompts off contributor routes, and repeat Asha’s ticket journey after each retrieval change.

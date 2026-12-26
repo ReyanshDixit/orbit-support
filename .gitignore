@@ -2,3 +2,9 @@
 __pycache__/
 *.db*
 .env*
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/node_modules/
+*.pyc
+.ruff_cache/

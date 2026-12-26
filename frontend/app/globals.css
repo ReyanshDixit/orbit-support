@@ -1,0 +1,120 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --paper: #f4efe6;
+  --ink: #1c1915;
+  --muted: #5c564c;
+  --card: #fffaf3;
+  --line: #e2d8c8;
+  --accent: #0f6b5c;
+  --accent-ink: #f4fffB;
+  --warn: #9a3412;
+  --live: #0f766e;
+  --shadow: 0 18px 40px rgba(48, 36, 18, 0.08);
+}
+
+.dark {
+  --paper: #121614;
+  --ink: #f3efe6;
+  --muted: #b7b0a4;
+  --card: #1b211e;
+  --line: #2d3632;
+  --accent: #3dbaa4;
+  --accent-ink: #08221d;
+  --warn: #fdba74;
+  --live: #5eead4;
+  --shadow: 0 18px 40px rgba(0, 0, 0, 0.28);
+}
+
+html,
+body {
+  min-height: 100%;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+body {
+  font-family: var(--font-dm), "DM Sans", sans-serif;
+}
+
+h1,
+h2,
+h3,
+.display {
+  font-family: var(--font-figtree), Figtree, sans-serif;
+  letter-spacing: -0.04em;
+}
+
+a {
+  color: inherit;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+.shell {
+  width: min(1120px, calc(100% - 32px));
+  margin: 0 auto;
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  box-shadow: var(--shadow);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 999px;
+  padding: 11px 18px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.btn-ghost {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+
+.field {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  border-radius: 16px;
+  padding: 12px 14px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 4px 10px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 650;
+}

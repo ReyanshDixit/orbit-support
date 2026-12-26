@@ -1,3 +1,7 @@
+<div align="center">
+
+<img src="docs/banner.svg" alt="AI Fieldbook animated banner" width="100%" />
+
 <h1 align="center">AI Fieldbook</h1>
 
 <p align="center">
@@ -5,25 +9,39 @@
 </p>
 
 <p align="center">
-  <img alt="Python" src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white" />
-  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-0.141-009688?logo=fastapi&logoColor=white" />
-  <img alt="Pydantic" src="https://img.shields.io/badge/Pydantic-v2-E92063?logo=pydantic&logoColor=white" />
-  <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white" />
-  <img alt="Next.js" src="https://img.shields.io/badge/Next.js-15-000000?logo=nextdotjs&logoColor=white" />
-  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white" />
-  <img alt="Tailwind CSS" src="https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?logo=tailwindcss&logoColor=white" />
-  <img alt="Playwright" src="https://img.shields.io/badge/Playwright-E2E-2EAD33?logo=playwright&logoColor=white" />
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&amp;logoColor=white" />
+  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-0.141-009688?logo=fastapi&amp;logoColor=white" />
+  <img alt="Pydantic" src="https://img.shields.io/badge/Pydantic-v2-E92063?logo=pydantic&amp;logoColor=white" />
+  <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&amp;logoColor=white" />
+  <img alt="Next.js" src="https://img.shields.io/badge/Next.js-15-000000?logo=nextdotjs&amp;logoColor=white" />
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&amp;logoColor=white" />
+  <img alt="Tailwind CSS" src="https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?logo=tailwindcss&amp;logoColor=white" />
+  <img alt="Playwright" src="https://img.shields.io/badge/Playwright-E2E-2EAD33?logo=playwright&amp;logoColor=white" />
 </p>
 
 <p align="center">
-  <img alt="Search-first home page on desktop" src="docs/screenshots/home-desktop.png" width="860" />
+  <a href="#screenshots">Screenshots</a>
+  ·
+  <a href="#architecture">Architecture</a>
+  ·
+  <a href="#http-api">HTTP API</a>
+  ·
+  <a href="#local-setup">Local setup</a>
+  ·
+  <a href="#verification">Verification</a>
 </p>
+
+</div>
 
 AI Fieldbook keeps a public lesson, a reviewed project, and private workspace support in one place. Anyone can read a published guide. A student signs in to save a lesson, rate a project, ask the assistant, or open a ticket. Reviewers publish or withdraw guides. Moderators handle reports. Support agents answer tickets for one college workspace.
 
 The Phase 3 security core remains in place: PostgreSQL 16 with forced row-level security, a non-superuser application role, Argon2id password hashes, rotating HttpOnly sessions, transactional tickets and replies, and server-sent events. See [progress.md](progress.md) for the verification log.
 
-<h2 align="center">Screenshots</h2>
+<h2 align="center" id="screenshots">Screenshots</h2>
+
+<p align="center">
+  <img alt="Search-first home page on desktop" src="docs/screenshots/home-desktop.png" width="860" />
+</p>
 
 <p align="center">
   <img alt="Home page on a phone" src="docs/screenshots/home-mobile.png" width="320" />
@@ -47,21 +65,76 @@ The Phase 3 security core remains in place: PostgreSQL 16 with forced row-level 
 - Two college workspaces, `northridge` and `lakeside`, each with a student named `asha`, plus reviewer, moderator, and support agent accounts.
 - Idempotent ticket creation, live SSE updates, solve and reopen, and two-tab sign-out.
 
-<h2 align="center">Architecture</h2>
+<h2 align="center" id="architecture">Architecture</h2>
 
 The browser talks to Next.js. Next.js proxies `/api/*` to FastAPI using `BACKEND_URL`. FastAPI checks the session, sets transaction-local workspace scope, and lets PostgreSQL enforce row visibility. Public catalog reads run as a visitor. Private ticket reads require the owning student or a staff member in the same workspace.
 
-```
-Browser  →  Next.js (Figtree, DM Sans, light/dark)
-                ↓  /api proxy
-            FastAPI + Pydantic v2
-                ↓
-            PostgreSQL 16  ·  forced RLS  ·  tsvector chunks
-                ↓
-            Multi-provider OpenAI-compatible router
+```mermaid
+flowchart LR
+  Browser["Browser"] --> Next["Next.js with Figtree and DM Sans"]
+  Next -->|"/api proxy"| API["FastAPI and Pydantic v2"]
+  API --> DB[("PostgreSQL 16 with forced RLS")]
+  API --> Router["OpenAI-compatible multi-provider router"]
+  DB --> Catalog["Published lessons and approved projects"]
+  Catalog --> Chunks["knowledge_chunks"]
+  Chunks --> Search["Search"]
+  Chunks --> Assistant["Grounded assistant"]
 ```
 
 Published lessons and approved projects are indexed into `knowledge_chunks`. Search and the assistant only see approved rows. Withdrawing a guide clears its published pointer and unapproves its chunks in the same request, so search drops it immediately.
+
+<h2 align="center" id="http-api">HTTP API</h2>
+
+Next.js forwards browser calls to FastAPI. Mutating requests require the `x-fieldbook` header. Session state lives in the HttpOnly `orbit_session` cookie.
+
+<details>
+<summary>Public catalog and session routes</summary>
+
+| Method | Path | Access | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/api/health` | Public | Service liveness |
+| `GET` | `/api/session` | Public | Current sign-in, workspace, and role |
+| `POST` | `/api/login` | Public | Workspace login |
+| `POST` | `/api/logout` | Signed in | End the session |
+| `GET` | `/api/providers` | Public | Configured model routes |
+| `GET` | `/api/search?q=` | Visitor or signed in | Approved catalog search |
+| `GET` | `/api/lessons` | Visitor or signed in | Published lessons |
+| `GET` | `/api/lessons/{slug}` | Visitor or signed in | One published lesson |
+| `GET` | `/api/projects` | Visitor or signed in | Approved projects |
+| `GET` | `/api/projects/{slug}` | Visitor or signed in | One approved project |
+| `GET` | `/api/github?url=` | Public | Public repository license and commit |
+| `POST` | `/api/ask` | Signed in | Grounded assistant answer |
+
+</details>
+
+<details>
+<summary>Student, staff, review, and moderation routes</summary>
+
+| Method | Path | Role | Purpose |
+| --- | --- | --- | --- |
+| `POST` | `/api/lessons/{slug}/save` | Student | Save a published lesson |
+| `PUT` | `/api/projects/{slug}/rating` | Student | Upsert a project score |
+| `POST` | `/api/reports` | Student | File a moderation report |
+| `GET` | `/api/tickets` | Student | Own ticket snapshot |
+| `POST` | `/api/tickets` | Student | Create a ticket, idempotent on `idempotency_key` |
+| `GET` | `/api/tickets/{ticket}` | Student, agent, or moderator | Ticket status |
+| `POST` | `/api/tickets/{ticket}/solve` | Student | Mark a ticket solved |
+| `POST` | `/api/tickets/{ticket}/reopen` | Student | Reopen a ticket |
+| `GET` | `/api/events` | Student | Live ticket events |
+| `GET` | `/api/staff/tickets` | Support agent | Workspace inbox |
+| `GET` | `/api/staff/events` | Support agent | Live inbox events |
+| `POST` | `/api/staff/tickets/{ticket}/assign` | Support agent | Assign a ticket |
+| `POST` | `/api/staff/tickets/{ticket}/reply` | Support agent | Reply to a ticket |
+| `POST` | `/api/staff/tickets/{ticket}/close` | Support agent | Close a ticket |
+| `GET` | `/api/review/queue` | Reviewer or moderator | Pending guides |
+| `POST` | `/api/review/lessons/{version_id}` | Reviewer or moderator | Publish or withdraw a lesson |
+| `POST` | `/api/review/projects/{slug}` | Reviewer or moderator | Approve or reject a project |
+| `POST` | `/api/lessons` | Reviewer or student | Submit a lesson draft |
+| `POST` | `/api/projects` | Student | Submit a public GitHub project |
+| `GET` | `/api/moderation/reports` | Moderator | Report queue |
+| `POST` | `/api/moderation/reports/{report_id}` | Moderator | Resolve a report |
+
+</details>
 
 <h2 align="center">Multi-provider routing</h2>
 
@@ -81,9 +154,12 @@ The router speaks the OpenAI chat-completions API. Configure any combination of 
 
 Set `AI_PROVIDER_ORDER` to control fallback order. Each workspace has `ai_request_limit` so a busy class cannot spend without bound.
 
-<h2 align="center">Local setup</h2>
+<h2 align="center" id="local-setup">Local setup</h2>
 
 Use Python 3.12, Node 22, and PostgreSQL 16. Create an empty database owned by an ordinary login role with schema creation rights. The application refuses superusers and roles with `BYPASSRLS`. Keep credentials outside the repository.
+
+<details open>
+<summary>Install, migrate, seed, and start the API</summary>
 
 ```bash
 python3 -m pip install -r requirements.txt
@@ -96,6 +172,11 @@ python manage.py seed
 python -m uvicorn app:app --host 127.0.0.1 --port 8000 --timeout-graceful-shutdown 3
 ```
 
+</details>
+
+<details open>
+<summary>Start the Next.js frontend</summary>
+
 In a second terminal:
 
 ```bash
@@ -105,7 +186,10 @@ BACKEND_URL=http://127.0.0.1:8000 npm start
 
 Open [AI Fieldbook](http://127.0.0.1:3000/). Sign in with workspace `northridge`, username `asha`, and the demo password from `FIELDBOOK_DEMO_PASSWORD`. Ask “Can I run this chatbot without a graphics card?”, inspect the source, then open a ticket. In another browser profile, sign in as `agent` in `northridge` and reply. The student should see the reply without reloading.
 
-Optional model settings:
+</details>
+
+<details>
+<summary>Optional model settings and account provisioning</summary>
 
 ```bash
 export NVIDIA_API_KEY=...
@@ -118,9 +202,14 @@ export ORBIT_MODEL=llama3.2
 
 `manage.py add` still provisions accounts. `customer` maps to `student` and `staff` maps to `support_agent`.
 
-<h2 align="center">Verification</h2>
+</details>
+
+<h2 align="center" id="verification">Verification</h2>
 
 Tests start a disposable PostgreSQL 16 cluster, create an unprivileged role, and apply migrations twice.
+
+<details>
+<summary>Unit, lint, typecheck, and live browser checks</summary>
 
 ```bash
 python3 -m pip install -r requirements-dev.txt
@@ -131,6 +220,8 @@ python3 check_live.py
 ```
 
 `check_live.py` runs Playwright at 390px and 1280px. It covers student and agent live SSE updates, workspace isolation, and two-tab sign-out, then writes screenshots under `docs/screenshots/`. Set `CHROMIUM_PATH` to use an existing Chromium or Chrome binary.
+
+</details>
 
 <h2 align="center">Data boundaries</h2>
 

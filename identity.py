@@ -11,19 +11,27 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from starlette.concurrency import run_in_threadpool
 
-from database import hasher, identifier
+from database import hasher, identifier, visitor
 
 COOKIE = "orbit_session"
 dummy = hasher.hash(secrets.token_hex(24))
 attempts = deque()
 lock = Lock()
+live_roles = {"support_agent", "reviewer", "moderator"}
 
 
 class Login(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    tenant: str = Field(pattern=identifier)
+    workspace: str | None = Field(default=None, pattern=identifier)
+    tenant: str | None = Field(default=None, pattern=identifier)
     username: str = Field(pattern=identifier)
     password: SecretStr = Field(min_length=12, max_length=128)
+
+    def college(self):
+        value = self.workspace or self.tenant
+        if not value:
+            raise ValueError("workspace")
+        return value
 
 
 def digest(request):
@@ -31,6 +39,10 @@ def digest(request):
 
 
 def login(request: Request, response: Response, credentials: Login):
+    try:
+        workspace = credentials.college()
+    except ValueError:
+        raise HTTPException(422, "Invalid request fields")
     with lock:
         now = monotonic()
         while attempts and attempts[0][0] < now - 60:
@@ -42,8 +54,8 @@ def login(request: Request, response: Response, credentials: Login):
     pool = request.app.state.pool
     with pool.connection() as db:
         user = db.execute(
-            "SELECT * FROM accounts WHERE tenant=%s AND username=%s",
-            (credentials.tenant, credentials.username),
+            "SELECT * FROM accounts WHERE workspace=%s AND username=%s",
+            (workspace, credentials.username),
         ).fetchone()
     try:
         hasher.verify(
@@ -71,7 +83,11 @@ def login(request: Request, response: Response, credentials: Login):
         samesite="strict",
         secure=request.url.scheme == "https",
     )
-    return {"role": user["role"]}
+    return {
+        "role": user["role"],
+        "username": user["username"],
+        "workspace": user["workspace"],
+    }
 
 
 def logout(request: Request, response: Response):
@@ -83,21 +99,33 @@ def logout(request: Request, response: Response):
 
 def lookup(request):
     with request.app.state.pool.connection() as db:
-        return db.execute(
-            """SELECT a.id,a.username,a.tenant,a.role,
-            CASE WHEN a.role='staff' THEN t.revision ELSE a.revision END AS revision
-            FROM sessions s JOIN accounts a ON s.account=a.id JOIN tenants t ON t.slug=a.tenant
+        row = db.execute(
+            """SELECT a.id,a.username,a.workspace,a.workspace AS tenant,a.role,
+            CASE WHEN a.role = ANY(%s) THEN w.revision ELSE a.revision END AS revision
+            FROM sessions s
+            JOIN accounts a ON s.account=a.id
+            JOIN workspaces w ON w.slug=a.workspace
             WHERE s.digest=%s AND s.expires>now()""",
-            (digest(request),),
+            (list(live_roles), digest(request)),
         ).fetchone()
+    return row
 
 
-def require(role):
+def current_user(request):
+    user = lookup(request)
+    if user:
+        request.state.user = user
+        return user
+    request.state.user = visitor()
+    return request.state.user
+
+
+def require(*roles):
     def auth(request: Request):
         user = lookup(request)
         if not user:
             raise HTTPException(401, "Sign in")
-        if user["role"] != role:
+        if roles and user["role"] not in roles:
             raise HTTPException(403, "Wrong role")
         request.state.user = user
         return user
@@ -113,7 +141,7 @@ def events(request: Request):
         idle = 0
         while True:
             user = await run_in_threadpool(lookup, request)
-            if not user or any(initial[k] != user[k] for k in ("id", "tenant", "role")):
+            if not user or any(initial[k] != user[k] for k in ("id", "workspace", "role")):
                 yield "event: revoked\ndata: sign-in\n\n"
                 return
             if last != user["revision"]:

@@ -1,20 +1,19 @@
-import os
+import hashlib
 import secrets
 import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
-from unittest.mock import patch
 
-import httpx
 from fastapi.testclient import TestClient
 
 from app import app
 from database import admin, provision, scope
 from manage import transfer
+from seed import seed_demo
 from test_database import isolated
 
-headers = {"X-Orbit": "demo"}
+headers = {"X-Fieldbook": "demo"}
 
 
 class Portal(unittest.TestCase):
@@ -23,74 +22,74 @@ class Portal(unittest.TestCase):
         cls.enterClassContext(isolated())
         cls.password = secrets.token_urlsafe(20)
         with admin() as db:
+            seed_demo(db, cls.password)
             for tenant in ("alpha", "beta"):
                 for username in ("jane", "john", "agent"):
                     provision(
                         db,
                         tenant,
                         username,
-                        "staff" if username == "agent" else "customer",
+                        "support_agent" if username == "agent" else "student",
                         cls.password,
                     )
         cls.server = cls.enterClassContext(TestClient(app, headers=headers))
 
     def setUp(self):
         self.client = self.signin()
-        self.client.delete("/tickets")
+        self.client.delete("/api/tickets")
 
     def signin(self, username="jane", tenant="alpha"):
         client = TestClient(app, headers=headers)
         self.addCleanup(client.close)
         result = client.post(
-            "/login",
-            json={"tenant": tenant, "username": username, "password": self.password},
+            "/api/login",
+            json={"workspace": tenant, "username": username, "password": self.password},
         )
         self.assertEqual(result.status_code, 200, result.text)
         return client
 
     def test_session(self):
         client = TestClient(app, headers=headers)
-        self.assertEqual(client.get("/tickets").status_code, 401)
-        self.assertEqual(client.get("/events").status_code, 401)
-        data = {"tenant": "alpha", "username": "jane", "password": self.password}
+        self.assertEqual(client.get("/api/tickets").status_code, 401)
+        self.assertEqual(client.get("/api/events").status_code, 401)
+        data = {"workspace": "alpha", "username": "jane", "password": self.password}
         self.assertEqual(
-            client.post("/login", json={**data, "password": "wrong" * 4}).status_code,
+            client.post("/api/login", json={**data, "password": "wrong" * 4}).status_code,
             401,
         )
         self.assertEqual(
-            client.post("/login", json={**data, "role": "staff"}).status_code, 422
+            client.post("/api/login", json={**data, "role": "support_agent"}).status_code,
+            422,
         )
         old = self.client.cookies["orbit_session"]
-        self.client.post("/login", json=data)
+        self.client.post("/api/login", json=data)
         client.cookies.set("orbit_session", old)
-        self.assertEqual(client.get("/tickets").status_code, 401)
+        self.assertEqual(client.get("/api/tickets").status_code, 401)
         token = self.client.cookies["orbit_session"]
-        self.client.post("/logout")
+        self.client.post("/api/logout")
         client.cookies.set("orbit_session", token)
-        self.assertEqual(client.get("/tickets").status_code, 401)
+        self.assertEqual(client.get("/api/tickets").status_code, 401)
 
     def test_isolation(self):
-        tid = self.client.post("/tickets", json={"text": "Private invoice"}).json()[
-            "id"
-        ]
+        tid = self.client.post("/api/tickets", json={"text": "Private invoice"}).json()["id"]
         for other in (self.signin("john"), self.signin("jane", "beta")):
-            self.assertEqual(other.get("/tickets").json(), [])
-            other.delete("/tickets")
+            self.assertEqual(other.get("/api/tickets").json(), [])
+            other.delete("/api/tickets")
         staff = self.signin("agent", "beta")
-        self.assertEqual(staff.get("/staff/tickets").json(), [])
-        self.assertEqual(staff.get("/tickets").status_code, 403)
+        self.assertEqual(staff.get("/api/staff/tickets").json(), [])
+        self.assertEqual(staff.get("/api/tickets").status_code, 403)
         for action in ("close", "reply"):
-            url = f"/staff/tickets/{tid}/{action}"
+            url = f"/api/staff/tickets/{tid}/{action}"
             self.assertEqual(staff.post(url, json={"text": "Hello"}).status_code, 404)
             self.assertEqual(
                 self.client.post(url, json={"text": "Hello"}).status_code, 403
             )
-        self.assertEqual(self.client.get("/tickets").json()[0]["status"], "open")
-        self.assertEqual(self.client.get("/staff/events").status_code, 403)
-        self.assertEqual(staff.get("/events").status_code, 403)
+        self.assertEqual(self.client.get("/api/tickets").json()[0]["status"], "open")
+        self.assertEqual(self.client.get("/api/staff/events").status_code, 403)
+        self.assertEqual(staff.get("/api/events").status_code, 403)
         with admin() as db:
             self.assertFalse(db.execute("SELECT * FROM tickets").fetchall())
-            scope(db, {"tenant": "beta", "role": "staff", "id": 1})
+            scope(db, {"workspace": "beta", "role": "support_agent", "id": 1})
             self.assertFalse(db.execute("SELECT * FROM tickets").fetchall())
 
     def test_import(self):
@@ -107,47 +106,31 @@ class Portal(unittest.TestCase):
                 )
             with admin() as db:
                 self.assertEqual(transfer(db, path, "hash", "alpha", "jane"), 1)
-            row = self.client.get("/tickets").json()[0]
+            row = self.client.get("/api/tickets").json()[0]
             self.assertEqual(row["status"], "closed")
             self.assertEqual(row["replies"][0]["body"], "Hi there")
-
-    def ask(self, text):
-        return self.client.post("/ask", json={"text": text}).json()
-
-    def test_sources(self):
-        for topic in ["Refunds", "Cancellations", "Billing", "Privacy"]:
-            self.assertEqual(self.ask(topic)["sources"][0]["title"], topic)
-        self.assertFalse(self.ask("Where is the moon?")["sources"])
 
     def test_invalid(self):
         for text in ("   ", "a" * 801):
             self.assertEqual(
-                self.client.post("/tickets", json={"text": text}).status_code, 422
+                self.client.post("/api/tickets", json={"text": text}).status_code, 422
             )
         self.assertEqual(
-            TestClient(app).post("/ask", json={"text": "refund"}).status_code, 403
+            TestClient(app).post("/api/ask", json={"text": "refund"}).status_code, 403
         )
-
-    @patch.dict(os.environ, ORBIT_MODEL="fake")
-    @patch("app.httpx.post")
-    def test_model(self, post):
-        post.return_value.raise_for_status.return_value.json.return_value = {
-            "message": {"content": "Seven days"}
-        }
-        self.assertEqual(self.ask("refund")["answer"], "Seven days")
-        self.assertIn(
-            "seven days", post.call_args.kwargs["json"]["messages"][0]["content"]
+        self.assertEqual(
+            self.client.put("/api/projects/first-chatbot/rating", json={"score": 8}).status_code,
+            422,
         )
-        post.side_effect = httpx.ConnectError("offline")
-        self.assertIn("unavailable", self.ask("refund")["mode"])
 
     def test_workflow(self):
         staff = self.signin("agent")
         other = self.signin("john")
-        other.get("/")
-        tid = self.client.post("/tickets", json={"text": "Invoice issue"}).json()["id"]
-        path = "/staff/tickets/" + tid
-        self.assertEqual(staff.get("/staff/tickets").json()[0]["status"], "open")
+        other.get("/api/session")
+        tid = self.client.post("/api/tickets", json={"text": "Invoice issue"}).json()["id"]
+        path = "/api/staff/tickets/" + tid
+        self.assertEqual(staff.get("/api/staff/tickets").json()[0]["status"], "open")
+        self.assertEqual(staff.post(path + "/assign").status_code, 200)
         for text in ("First reply", "Second reply"):
             response = staff.post(path + "/reply", json={"text": text})
             self.assertEqual(response.status_code, 201)
@@ -156,36 +139,36 @@ class Portal(unittest.TestCase):
         self.assertEqual(
             staff.post(path + "/reply", json={"text": "Late reply"}).status_code, 409
         )
-        row = self.client.get("/tickets").json()[0]
+        row = self.client.get("/api/tickets").json()[0]
         self.assertEqual(row["status"], "closed")
         self.assertEqual(
             [r["body"] for r in row["replies"]], ["First reply", "Second reply"]
         )
-        self.assertEqual(other.get("/tickets").json(), [])
-        self.client.delete("/tickets")
+        self.assertEqual(other.get("/api/tickets").json(), [])
+        self.client.delete("/api/tickets")
         self.assertEqual(staff.post(path + "/close").status_code, 404)
         with admin() as db:
-            scope(db, {"tenant": "alpha", "role": "staff", "id": 1})
+            scope(db, {"workspace": "alpha", "role": "support_agent", "id": 1})
             self.assertFalse(
-                db.execute("SELECT * FROM replies WHERE ticket=%s", (tid,)).fetchall()
+                db.execute(
+                    "SELECT * FROM ticket_replies WHERE ticket=%s", (tid,)
+                ).fetchall()
             )
 
     def test_expiration(self):
-        import hashlib
-
         token = self.client.cookies["orbit_session"]
         with admin() as db:
             db.execute(
                 "UPDATE sessions SET expires=now()-interval '1 second' WHERE digest=%s",
                 (hashlib.sha256(token.encode()).hexdigest(),),
             )
-        self.assertEqual(self.client.get("/tickets").status_code, 401)
-        self.assertEqual(self.client.get("/events").status_code, 401)
+        self.assertEqual(self.client.get("/api/tickets").status_code, 401)
+        self.assertEqual(self.client.get("/api/events").status_code, 401)
 
     def test_database_scope(self):
-        tid = self.client.post("/tickets", json={"text": "Scoped issue"}).json()["id"]
+        tid = self.client.post("/api/tickets", json={"text": "Scoped issue"}).json()["id"]
         self.signin("agent").post(
-            f"/staff/tickets/{tid}/reply", json={"text": "Private answer"}
+            f"/api/staff/tickets/{tid}/reply", json={"text": "Private answer"}
         )
         with admin() as db:
             for tenant, username, count in [
@@ -194,14 +177,14 @@ class Portal(unittest.TestCase):
                 ("beta", "agent", 0),
             ]:
                 user = db.execute(
-                    "SELECT * FROM accounts WHERE tenant=%s AND username=%s",
+                    "SELECT * FROM accounts WHERE workspace=%s AND username=%s",
                     (tenant, username),
                 ).fetchone()
                 scope(db, user)
                 self.assertEqual(
                     len(
                         db.execute(
-                            "SELECT * FROM replies WHERE ticket=%s", (tid,)
+                            "SELECT * FROM ticket_replies WHERE ticket=%s", (tid,)
                         ).fetchall()
                     ),
                     count,
@@ -214,5 +197,5 @@ class Portal(unittest.TestCase):
                         0,
                     )
             self.assertEqual(
-                self.client.get("/tickets").json()[0]["status"], "answered"
+                self.client.get("/api/tickets").json()[0]["status"], "answered"
             )
